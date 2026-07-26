@@ -7,6 +7,18 @@ const db = require('./db');
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const pollIntervalMs = parseInt(process.env.POLL_INTERVAL_MS, 10) || 60000;
 
+const http = require('http');
+const port = process.env.PORT || 3000;
+
+http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.write('DjinniBot is alive!');
+  res.end();
+}).listen(port, () => {
+  console.log(`Web server is running on port ${port}`);
+});
+
+
 if (!token) {
   console.error('CRITICAL ERROR: TELEGRAM_BOT_TOKEN is not set in .env file!');
   process.exit(1);
