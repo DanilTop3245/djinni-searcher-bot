@@ -1,5 +1,5 @@
 const { SOURCES, ALL_SOURCE_IDS, getSource } = require('./sources');
-const { normalizeFingerprint, sleep } = require('./utils');
+const { normalizeFingerprint, matchesUserFilters, sleep } = require('./utils');
 const { formatJobCard, buildJobKeyboard } = require('./formatter');
 const db = require('./db');
 
@@ -77,6 +77,7 @@ async function fetchJobsForUser(user) {
     if (res.status !== 'fulfilled') continue;
     for (const job of res.value.jobs) {
       if (seenIds.has(job.id)) continue;
+      if (!matchesUserFilters(job, user)) continue;
       const fp = normalizeFingerprint(job);
       if (fp && seenFingerprints.has(fp)) continue;
       seenIds.add(job.id);

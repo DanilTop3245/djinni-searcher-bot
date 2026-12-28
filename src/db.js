@@ -81,6 +81,11 @@ function normalizeUser(raw, defaultSourceIds = []) {
     chatId: raw.chatId,
     queries,
     excludeWords: Array.isArray(raw.excludeWords) ? raw.excludeWords : [],
+    levels: Array.isArray(raw.levels) ? raw.levels : [],
+    regions: Array.isArray(raw.regions) ? raw.regions : [],
+    minSalary: Number(raw.minSalary) || 0,
+    onlyWithSalary: Boolean(raw.onlyWithSalary),
+    titleOnly: Boolean(raw.titleOnly),
     djinniUrl,
     enabledSources: Array.isArray(raw.enabledSources)
       ? raw.enabledSources
