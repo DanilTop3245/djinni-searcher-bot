@@ -37,7 +37,18 @@ async function fetchJobsForUser(user) {
   const sourceIds = (user.enabledSources || ALL_SOURCE_IDS).filter(id => getSource(id));
   const options = {
     queries: user.queries || [],
+    categories: user.categories || [],
     excludeWords: user.excludeWords || [],
+    levels: user.levels || [],
+    experience: user.experience ?? null,
+    englishLevel: user.englishLevel || null,
+    workModes: user.workModes || [],
+    employmentTypes: user.employmentTypes || [],
+    regions: user.regions || [],
+    minSalary: Number(user.minSalary) || 0,
+    onlyWithSalary: Boolean(user.onlyWithSalary),
+    maxAgeDays: Number(user.maxAgeDays) || 0,
+    jobLanguage: user.jobLanguage || 'any',
     djinniUrl: user.djinniUrl || null,
     remoteOnly: Boolean(user.remoteOnly)
   };
@@ -206,7 +217,7 @@ async function pollAllUsers(bot) {
   isPolling = true;
   try {
     const users = db.getUsers(ALL_SOURCE_IDS).filter(
-      u => u.active && (u.queries.length > 0 || u.djinniUrl)
+      u => u.active && (u.queries.length > 0 || (u.categories && u.categories.length > 0) || u.djinniUrl)
     );
     if (users.length === 0) return;
 

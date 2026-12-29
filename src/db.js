@@ -77,20 +77,33 @@ function normalizeUser(raw, defaultSourceIds = []) {
     savedJobs = savedJobs.slice(savedJobs.length - MAX_SAVED_JOBS);
   }
 
+  // Migrate legacy remoteOnly boolean -> workModes array if workModes not set
+  let workModes = Array.isArray(raw.workModes) ? raw.workModes : [];
+  if (workModes.length === 0 && raw.remoteOnly) {
+    workModes = ['remote'];
+  }
+
   return {
     chatId: raw.chatId,
     queries,
+    categories: Array.isArray(raw.categories) ? raw.categories : [],
     excludeWords: Array.isArray(raw.excludeWords) ? raw.excludeWords : [],
     levels: Array.isArray(raw.levels) ? raw.levels : [],
+    experience: raw.experience || null, // null | '0' | '1' | '2' | '3' | '5'
+    englishLevel: raw.englishLevel || null, // null | 'none' | 'a2' | 'b1' | 'b2' | 'c1'
+    workModes, // [] | subset of ['remote', 'hybrid', 'office']
+    employmentTypes: Array.isArray(raw.employmentTypes) ? raw.employmentTypes : [], // ['full_time', 'part_time', 'contract', 'internship']
     regions: Array.isArray(raw.regions) ? raw.regions : [],
     minSalary: Number(raw.minSalary) || 0,
     onlyWithSalary: Boolean(raw.onlyWithSalary),
+    maxAgeDays: Number(raw.maxAgeDays) || 0, // 0 = any, 1, 3, 7, 14
+    jobLanguage: raw.jobLanguage || 'any', // 'any' | 'ua_ru' | 'en'
     titleOnly: Boolean(raw.titleOnly),
     djinniUrl,
     enabledSources: Array.isArray(raw.enabledSources)
       ? raw.enabledSources
       : [...defaultSourceIds],
-    remoteOnly: Boolean(raw.remoteOnly),
+    remoteOnly: workModes.length === 1 && workModes[0] === 'remote',
     active: raw.active !== undefined ? Boolean(raw.active) : true,
     seenJobIds,
     savedJobs,

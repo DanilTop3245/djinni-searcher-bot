@@ -7,15 +7,20 @@ module.exports = {
   region: 'UA',
   description: 'Вакансии украинского IT-сообщества DOU',
 
-  async fetchJobs({ queries = [], excludeWords = [], remoteOnly = false }) {
+  async fetchJobs({ queries = [], excludeWords = [], remoteOnly = false, workModes = [], experience = null }) {
     const allJobs = [];
     const seen = new Set();
     const searchList = queries.length > 0 ? queries.slice(0, 3) : [''];
+    const modes = workModes.length > 0 ? workModes : (remoteOnly ? ['remote'] : []);
+    const douExpMap = { '0': '0-1', '1': '0-1', '2': '1-3', '3': '3-5', '5': '5plus' };
 
     for (const q of searchList) {
       const params = new URLSearchParams();
       if (q) params.set('search', q);
-      if (remoteOnly) params.set('remote', '1');
+      if (modes.length === 1 && modes[0] === 'remote') params.set('remote', '1');
+      if (experience !== null && douExpMap[String(experience)]) {
+        params.set('exp', douExpMap[String(experience)]);
+      }
 
       const qs = params.toString();
       const url = `https://jobs.dou.ua/vacancies/feeds/${qs ? '?' + qs : ''}`;

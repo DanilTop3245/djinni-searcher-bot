@@ -10,27 +10,7 @@ const {
   djinni
 } = require('./src/sources');
 const { parseKeywords, escapeHtml } = require('./src/utils');
-const {
-  formatDashboard,
-  buildMainMenuKeyboard,
-  formatSourcesMenu,
-  buildSourcesKeyboard,
-  formatFiltersMenu,
-  buildFiltersKeyboard,
-  formatKeywordsMenu,
-  buildKeywordsKeyboard,
-  formatLevelsMenu,
-  buildLevelsKeyboard,
-  formatSalaryMenu,
-  buildSalaryKeyboard,
-  formatRegionsMenu,
-  buildRegionsKeyboard,
-  formatExcludeMenu,
-  buildExcludeKeyboard,
-  formatDjinniFilterMenu,
-  buildDjinniFilterKeyboard,
-  formatHealthReport
-} = require('./src/formatter');
+const f = require('./src/formatter');
 const {
   sourceHealth,
   checkUserAndNotify,
@@ -39,10 +19,9 @@ const {
 } = require('./src/poller');
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
-const pollIntervalMs = parseInt(process.env.POLL_INTERVAL_MS, 10) || 180000; // Default 3 min
+const pollIntervalMs = parseInt(process.env.POLL_INTERVAL_MS, 10) || 180000;
 const port = process.env.PORT || 3000;
 
-// Keep-alive & health HTTP server (for Render / Railway / Fly.io)
 const startedAt = new Date().toISOString();
 http.createServer((req, res) => {
   if (req.url === '/health') {
@@ -68,13 +47,12 @@ if (!token) {
 
 const bot = new TelegramBot(token, { polling: true });
 
-// Track conversational input state per chatId: 'add_query' | 'add_exclude' | 'djinni_url'
+// Conversational input state per chatId: 'add_query' | 'add_exclude' | 'djinni_url' | 'custom_salary'
 const pendingInput = new Map();
 
-// Register clean Telegram slash menu
 bot.setMyCommands([
   { command: 'start', description: '🚀 Главное меню и настройка' },
-  { command: 'filters', description: '⚙️ Удобный конструктор фильтров' },
+  { command: 'filters', description: '⚙️ Полные фильтры поиска вакансий' },
   { command: 'sources', description: '🌐 Выбрать источники (12 площадок)' },
   { command: 'search', description: '🔎 Быстро задать ключевые слова' },
   { command: 'check', description: '🔄 Проверить вакансии прямо сейчас' },
@@ -97,16 +75,21 @@ async function editOrSend(chatId, messageId, text, reply_markup) {
       await bot.editMessageText(text, { ...opts, chat_id: chatId, message_id: messageId });
       return;
     } catch {
-      // Ignore "message is not modified" or fallback to sendMessage if needed
       return;
     }
   }
   await bot.sendMessage(chatId, text, opts);
 }
 
+function hasAnySearchCriteria(user) {
+  return (user.queries && user.queries.length > 0) ||
+    (user.categories && user.categories.length > 0) ||
+    Boolean(user.djinniUrl);
+}
+
 async function sendMainMenu(chatId) {
   const user = db.ensureUser(chatId, ALL_SOURCE_IDS);
-  await editOrSend(chatId, null, formatDashboard(user, sourceHealth), buildMainMenuKeyboard(user));
+  await editOrSend(chatId, null, f.formatDashboard(user, sourceHealth), f.buildMainMenuKeyboard(user));
 }
 
 async function applyQueryAndSearch(chatId, rawInput) {
@@ -148,10 +131,9 @@ async function applyQueryAndSearch(chatId, rawInput) {
 
   try {
     const res = await checkUserAndNotify(bot, user, { maxToSend: 8, isInitial: true });
-
     const summary = res.totalFound > 0
-      ? `✅ Готово! Найдено <b>${res.totalFound}</b> вакансий (ответили ${res.succeededSources}/${res.checkedSources} источников).\nОтправлено <b>${res.sentCount}</b> самых свежих. Новые будут приходить автоматически!`
-      : `✅ Фильтр сохранён! Проверено ${res.succeededSources}/${res.checkedSources} источников, пока точных совпадений нет.\nПопробуй смягчить фильтры или просто жди — как только появится вакансия, я сразу пришлю её!`;
+      ? `✅ Готово! Найдено <b>${res.totalFound}</b> подходящих вакансий (ответили ${res.succeededSources}/${res.checkedSources} источников).\nОтправлено <b>${res.sentCount}</b> самых свежих. Новые будут приходить автоматически!`
+      : `✅ Фильтр сохранён! Проверено ${res.succeededSources}/${res.checkedSources} источников, пока точных совпадений нет.\nПопробуй смягчить часть критериев в «⚙️ Фильтры» или просто жди — как только появится подходящая вакансия, я сразу пришлю её!`;
 
     await bot.editMessageText(summary, {
       chat_id: chatId,
@@ -178,17 +160,17 @@ bot.onText(/\/start/, async (msg) => {
   const user = db.ensureUser(chatId, ALL_SOURCE_IDS);
   const name = escapeHtml(msg.from.first_name || 'друг');
 
-  if (user.queries.length === 0 && !user.djinniUrl) {
+  if (!hasAnySearchCriteria(user)) {
     await bot.sendMessage(
       chatId,
       `Привет, <b>${name}</b>! 👋\n\n` +
-      `Добро пожаловать в <b>JobRadar</b> — агрегатор свежих вакансий сразу с <b>${SOURCES.length} площадок</b>:\n` +
+      `Добро пожаловать в <b>JobRadar</b> — поиск свежих вакансий сразу по <b>${SOURCES.length} площадкам</b>:\n` +
       `🇺🇦 <b>Djinni, DOU, Happy Monday</b>\n` +
       `🌍 <b>Freehire.me, Remotive, RemoteOK, Himalayas, Jobicy, Arbeitnow, WeWorkRemotely, WorkingNomads, Jobspresso</b>\n\n` +
-      `Нажми <b>«⚙️ Фильтры»</b>, чтобы выбрать стек, грейд и зарплату в пару кликов, или просто напиши ключевые слова в чат (например: <code>React, TypeScript</code>).`,
+      `Нажми <b>«⚙️ Фильтры»</b>, чтобы настроить категорию, грейд, опыт, зарплату, английский и формат работы как на полноценном сайте поиска работы!`,
       {
         parse_mode: 'HTML',
-        reply_markup: buildMainMenuKeyboard(user)
+        reply_markup: f.buildMainMenuKeyboard(user)
       }
     );
   } else {
@@ -196,13 +178,12 @@ bot.onText(/\/start/, async (msg) => {
   }
 });
 
-// Support both /search and legacy /set_filter
 bot.onText(/\/(?:search|set_filter)(?: (.+))?/, async (msg, match) => {
   const chatId = msg.chat.id;
   const input = match[1];
   if (!input) {
     const user = db.ensureUser(chatId, ALL_SOURCE_IDS);
-    return editOrSend(chatId, null, formatKeywordsMenu(user), buildKeywordsKeyboard(user));
+    return editOrSend(chatId, null, f.formatKeywordsMenu(user), f.buildKeywordsKeyboard(user));
   }
   pendingInput.delete(chatId);
   await applyQueryAndSearch(chatId, input);
@@ -211,27 +192,28 @@ bot.onText(/\/(?:search|set_filter)(?: (.+))?/, async (msg, match) => {
 bot.onText(/\/sources/, async (msg) => {
   const chatId = msg.chat.id;
   const user = db.ensureUser(chatId, ALL_SOURCE_IDS);
-  await editOrSend(chatId, null, formatSourcesMenu(user), buildSourcesKeyboard(user));
+  await editOrSend(chatId, null, f.formatSourcesMenu(user), f.buildSourcesKeyboard(user));
 });
 
 bot.onText(/\/filters/, async (msg) => {
   const chatId = msg.chat.id;
   const user = db.ensureUser(chatId, ALL_SOURCE_IDS);
-  await editOrSend(chatId, null, formatFiltersMenu(user), buildFiltersKeyboard(user));
+  await editOrSend(chatId, null, f.formatFiltersMenu(user), f.buildFiltersKeyboard(user));
 });
 
 bot.onText(/\/check/, async (msg) => {
   const chatId = msg.chat.id;
   const user = db.ensureUser(chatId, ALL_SOURCE_IDS);
-  if (user.queries.length === 0 && !user.djinniUrl) {
-    return bot.sendMessage(chatId, `Сначала выбери ключевые слова в «⚙️ Фильтры» или просто напиши их в чат.`);
+  if (!hasAnySearchCriteria(user)) {
+    return bot.sendMessage(chatId, `Сначала выбери категорию или ключевые слова в «⚙️ Фильтры».`);
   }
-  const waitMsg = await bot.sendMessage(chatId, `🔄 Проверяю ${user.enabledSources.length} источников...`);
+  const waitMsg = await bot.sendMessage(chatId, `🔄 Проверяю ${user.enabledSources.length} источников по твоим фильтрам...`);
   try {
-    const res = await checkUserAndNotify(bot, user, { maxToSend: 10, isInitial: false });
+    const isFresh = user.seenJobIds.length === 0;
+    const res = await checkUserAndNotify(bot, user, { maxToSend: isFresh ? 8 : 10, isInitial: isFresh });
     const text = res.sentCount > 0
-      ? `✅ Найдено и отправлено <b>${res.sentCount}</b> новых вакансий (ответили ${res.succeededSources}/${res.checkedSources} источников).`
-      : `✨ Новых вакансий пока нет (всего актуальных по фильтрам: ${res.totalFound}, проверено ${res.succeededSources}/${res.checkedSources} источников).`;
+      ? `✅ Найдено и отправлено <b>${res.sentCount}</b> вакансий (ответили ${res.succeededSources}/${res.checkedSources} источников).`
+      : `✨ Новых вакансий по твоим критериям пока нет (подходит сейчас: ${res.totalFound}, проверено ${res.succeededSources}/${res.checkedSources} источников).`;
     await bot.editMessageText(text, {
       chat_id: chatId,
       message_id: waitMsg.message_id,
@@ -249,7 +231,7 @@ bot.onText(/\/saved/, async (msg) => {
 bot.onText(/\/status/, async (msg) => {
   const chatId = msg.chat.id;
   const user = db.ensureUser(chatId, ALL_SOURCE_IDS);
-  await editOrSend(chatId, null, formatHealthReport(user, sourceHealth), {
+  await editOrSend(chatId, null, f.formatHealthReport(user, sourceHealth), {
     inline_keyboard: [[{ text: '⬅️ Главное меню', callback_data: 'menu:main' }]]
   });
 });
@@ -260,7 +242,7 @@ bot.onText(/\/(?:pause|stop)/, async (msg) => {
   user.active = false;
   db.saveUser(user);
   await bot.sendMessage(chatId, `⏸ Уведомления поставлены на паузу. Настройки сохранены — вернуть можно командой /resume или в меню.`, {
-    reply_markup: buildMainMenuKeyboard(user)
+    reply_markup: f.buildMainMenuKeyboard(user)
   });
 });
 
@@ -270,7 +252,7 @@ bot.onText(/\/resume/, async (msg) => {
   user.active = true;
   db.saveUser(user);
   await bot.sendMessage(chatId, `▶️ Уведомления возобновлены!`, {
-    reply_markup: buildMainMenuKeyboard(user)
+    reply_markup: f.buildMainMenuKeyboard(user)
   });
 });
 
@@ -310,16 +292,16 @@ bot.on('callback_query', async (query) => {
     // --- Main menus ---
     if (data === 'menu:main') {
       pendingInput.delete(chatId);
-      await editOrSend(chatId, messageId, formatDashboard(user, sourceHealth), buildMainMenuKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatDashboard(user, sourceHealth), f.buildMainMenuKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'menu:sources') {
-      await editOrSend(chatId, messageId, formatSourcesMenu(user), buildSourcesKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatSourcesMenu(user), f.buildSourcesKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'menu:filters') {
       pendingInput.delete(chatId);
-      await editOrSend(chatId, messageId, formatFiltersMenu(user), buildFiltersKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatFiltersMenu(user), f.buildFiltersKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'menu:saved') {
@@ -327,39 +309,84 @@ bot.on('callback_query', async (query) => {
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'menu:health') {
-      await editOrSend(chatId, messageId, formatHealthReport(user, sourceHealth), {
+      await editOrSend(chatId, messageId, f.formatHealthReport(user, sourceHealth), {
         inline_keyboard: [[{ text: '⬅️ Назад в меню', callback_data: 'menu:main' }]]
       });
       return bot.answerCallbackQuery(query.id);
     }
 
     // --- Filter sub-screens ---
+    if (data === 'fmenu:categories') {
+      await editOrSend(chatId, messageId, f.formatCategoriesMenu(user), f.buildCategoriesKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
     if (data === 'fmenu:keywords') {
-      await editOrSend(chatId, messageId, formatKeywordsMenu(user), buildKeywordsKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatKeywordsMenu(user), f.buildKeywordsKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'fmenu:levels') {
-      await editOrSend(chatId, messageId, formatLevelsMenu(user), buildLevelsKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatLevelsMenu(user), f.buildLevelsKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'fmenu:experience') {
+      await editOrSend(chatId, messageId, f.formatExperienceMenu(user), f.buildExperienceKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'fmenu:salary') {
-      await editOrSend(chatId, messageId, formatSalaryMenu(user), buildSalaryKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatSalaryMenu(user), f.buildSalaryKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'fmenu:workmode') {
+      await editOrSend(chatId, messageId, f.formatWorkModeMenu(user), f.buildWorkModeKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'fmenu:regions') {
-      await editOrSend(chatId, messageId, formatRegionsMenu(user), buildRegionsKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatRegionsMenu(user), f.buildRegionsKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'fmenu:english') {
+      await editOrSend(chatId, messageId, f.formatEnglishMenu(user), f.buildEnglishKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'fmenu:employment') {
+      await editOrSend(chatId, messageId, f.formatEmploymentMenu(user), f.buildEmploymentKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'fmenu:freshness') {
+      await editOrSend(chatId, messageId, f.formatFreshnessMenu(user), f.buildFreshnessKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'fmenu:lang') {
+      await editOrSend(chatId, messageId, f.formatJobLanguageMenu(user), f.buildJobLanguageKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'fmenu:exclude') {
-      await editOrSend(chatId, messageId, formatExcludeMenu(user), buildExcludeKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatExcludeMenu(user), f.buildExcludeKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'fmenu:djinni') {
-      await editOrSend(chatId, messageId, formatDjinniFilterMenu(user), buildDjinniFilterKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatDjinniFilterMenu(user), f.buildDjinniFilterKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
 
-    // --- Keyword chips ---
+    // --- Categories ---
+    if (data.startsWith('cat:toggle:')) {
+      const id = data.slice('cat:toggle:'.length);
+      const list = user.categories || [];
+      user.categories = list.includes(id) ? list.filter(x => x !== id) : [...list, id];
+      user.seenJobIds = [];
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatCategoriesMenu(user), f.buildCategoriesKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'cat:clear') {
+      user.categories = [];
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatCategoriesMenu(user), f.buildCategoriesKeyboard(user));
+      return bot.answerCallbackQuery(query.id, { text: 'Выбрана любая категория' });
+    }
+
+    // --- Keywords ---
     if (data.startsWith('kw:toggle:')) {
       const word = data.slice('kw:toggle:'.length);
       const existingIdx = user.queries.findIndex(q => q.toLowerCase() === word.toLowerCase());
@@ -370,7 +397,7 @@ bot.on('callback_query', async (query) => {
         user.seenJobIds = [];
       }
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatKeywordsMenu(user), buildKeywordsKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatKeywordsMenu(user), f.buildKeywordsKeyboard(user));
       return bot.answerCallbackQuery(query.id, { text: existingIdx >= 0 ? `Убрано: ${word}` : `Добавлено: ${word}` });
     }
     if (data.startsWith('kw:rm:')) {
@@ -378,7 +405,7 @@ bot.on('callback_query', async (query) => {
       if (idx >= 0 && idx < user.queries.length) {
         const removed = user.queries.splice(idx, 1)[0];
         db.saveUser(user);
-        await editOrSend(chatId, messageId, formatKeywordsMenu(user), buildKeywordsKeyboard(user));
+        await editOrSend(chatId, messageId, f.formatKeywordsMenu(user), f.buildKeywordsKeyboard(user));
         return bot.answerCallbackQuery(query.id, { text: `Убрано: ${removed}` });
       }
       return bot.answerCallbackQuery(query.id);
@@ -386,66 +413,137 @@ bot.on('callback_query', async (query) => {
     if (data === 'kw:clear') {
       user.queries = [];
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatKeywordsMenu(user), buildKeywordsKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatKeywordsMenu(user), f.buildKeywordsKeyboard(user));
       return bot.answerCallbackQuery(query.id, { text: 'Ключевые слова очищены' });
     }
 
-    // --- Seniority level chips ---
+    // --- Levels ---
     if (data.startsWith('lvl:toggle:')) {
       const lvl = data.slice('lvl:toggle:'.length);
       const list = user.levels || [];
-      if (list.includes(lvl)) {
-        user.levels = list.filter(x => x !== lvl);
-      } else {
-        user.levels = [...list, lvl];
-      }
+      user.levels = list.includes(lvl) ? list.filter(x => x !== lvl) : [...list, lvl];
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatLevelsMenu(user), buildLevelsKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatLevelsMenu(user), f.buildLevelsKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'lvl:clear') {
       user.levels = [];
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatLevelsMenu(user), buildLevelsKeyboard(user));
-      return bot.answerCallbackQuery(query.id, { text: 'Выбран любой уровень' });
+      await editOrSend(chatId, messageId, f.formatLevelsMenu(user), f.buildLevelsKeyboard(user));
+      return bot.answerCallbackQuery(query.id, { text: 'Любой грейд' });
     }
 
-    // --- Salary chips ---
+    // --- Experience ---
+    if (data.startsWith('exp:set:')) {
+      user.experience = data.slice('exp:set:'.length);
+      user.seenJobIds = [];
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatExperienceMenu(user), f.buildExperienceKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'exp:clear') {
+      user.experience = null;
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatExperienceMenu(user), f.buildExperienceKeyboard(user));
+      return bot.answerCallbackQuery(query.id, { text: 'Любой опыт' });
+    }
+
+    // --- Salary ---
     if (data.startsWith('sal:set:')) {
       const val = Number(data.slice('sal:set:'.length)) || 0;
       user.minSalary = val;
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatSalaryMenu(user), buildSalaryKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatSalaryMenu(user), f.buildSalaryKeyboard(user));
       return bot.answerCallbackQuery(query.id, { text: val > 0 ? `От $${val}/мес` : 'Любая зарплата' });
     }
     if (data === 'sal:toggle_only') {
       user.onlyWithSalary = !user.onlyWithSalary;
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatSalaryMenu(user), buildSalaryKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatSalaryMenu(user), f.buildSalaryKeyboard(user));
       return bot.answerCallbackQuery(query.id, { text: user.onlyWithSalary ? 'Скрываем без ЗП' : 'Показываем все' });
     }
 
-    // --- Region chips ---
+    // --- Work mode ---
+    if (data.startsWith('wm:toggle:')) {
+      const mode = data.slice('wm:toggle:'.length);
+      const list = user.workModes || [];
+      user.workModes = list.includes(mode) ? list.filter(x => x !== mode) : [...list, mode];
+      user.remoteOnly = user.workModes.length === 1 && user.workModes[0] === 'remote';
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatWorkModeMenu(user), f.buildWorkModeKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'wm:clear') {
+      user.workModes = [];
+      user.remoteOnly = false;
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatWorkModeMenu(user), f.buildWorkModeKeyboard(user));
+      return bot.answerCallbackQuery(query.id, { text: 'Любой формат' });
+    }
+
+    // --- Regions ---
     if (data.startsWith('reg:toggle:')) {
       const reg = data.slice('reg:toggle:'.length);
       const list = user.regions || [];
-      if (list.includes(reg)) {
-        user.regions = list.filter(x => x !== reg);
-      } else {
-        user.regions = [...list, reg];
-      }
+      user.regions = list.includes(reg) ? list.filter(x => x !== reg) : [...list, reg];
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatRegionsMenu(user), buildRegionsKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatRegionsMenu(user), f.buildRegionsKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data === 'reg:clear') {
       user.regions = [];
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatRegionsMenu(user), buildRegionsKeyboard(user));
-      return bot.answerCallbackQuery(query.id, { text: 'Выбран любой регион' });
+      await editOrSend(chatId, messageId, f.formatRegionsMenu(user), f.buildRegionsKeyboard(user));
+      return bot.answerCallbackQuery(query.id, { text: 'Любой регион' });
     }
 
-    // --- Exclude word chips ---
+    // --- English level ---
+    if (data.startsWith('eng:set:')) {
+      user.englishLevel = data.slice('eng:set:'.length);
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatEnglishMenu(user), f.buildEnglishKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'eng:clear') {
+      user.englishLevel = null;
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatEnglishMenu(user), f.buildEnglishKeyboard(user));
+      return bot.answerCallbackQuery(query.id, { text: 'Любой уровень английского' });
+    }
+
+    // --- Employment types ---
+    if (data.startsWith('emp:toggle:')) {
+      const emp = data.slice('emp:toggle:'.length);
+      const list = user.employmentTypes || [];
+      user.employmentTypes = list.includes(emp) ? list.filter(x => x !== emp) : [...list, emp];
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatEmploymentMenu(user), f.buildEmploymentKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+    if (data === 'emp:clear') {
+      user.employmentTypes = [];
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatEmploymentMenu(user), f.buildEmploymentKeyboard(user));
+      return bot.answerCallbackQuery(query.id, { text: 'Любая занятость' });
+    }
+
+    // --- Freshness ---
+    if (data.startsWith('age:set:')) {
+      user.maxAgeDays = Number(data.slice('age:set:'.length)) || 0;
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatFreshnessMenu(user), f.buildFreshnessKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+
+    // --- Job language ---
+    if (data.startsWith('lang:set:')) {
+      user.jobLanguage = data.slice('lang:set:'.length) || 'any';
+      db.saveUser(user);
+      await editOrSend(chatId, messageId, f.formatJobLanguageMenu(user), f.buildJobLanguageKeyboard(user));
+      return bot.answerCallbackQuery(query.id);
+    }
+
+    // --- Exclude words ---
     if (data.startsWith('ex:toggle:')) {
       const word = data.slice('ex:toggle:'.length);
       const existingIdx = user.excludeWords.findIndex(w => w.toLowerCase() === word.toLowerCase());
@@ -455,7 +553,7 @@ bot.on('callback_query', async (query) => {
         user.excludeWords.push(word);
       }
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatExcludeMenu(user), buildExcludeKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatExcludeMenu(user), f.buildExcludeKeyboard(user));
       return bot.answerCallbackQuery(query.id, { text: existingIdx >= 0 ? `Убрано: ${word}` : `Скрываем: ${word}` });
     }
     if (data.startsWith('ex:rm:')) {
@@ -463,7 +561,7 @@ bot.on('callback_query', async (query) => {
       if (idx >= 0 && idx < user.excludeWords.length) {
         const removed = user.excludeWords.splice(idx, 1)[0];
         db.saveUser(user);
-        await editOrSend(chatId, messageId, formatExcludeMenu(user), buildExcludeKeyboard(user));
+        await editOrSend(chatId, messageId, f.formatExcludeMenu(user), f.buildExcludeKeyboard(user));
         return bot.answerCallbackQuery(query.id, { text: `Убрано: ${removed}` });
       }
       return bot.answerCallbackQuery(query.id);
@@ -471,41 +569,42 @@ bot.on('callback_query', async (query) => {
     if (data === 'ex:clear') {
       user.excludeWords = [];
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatExcludeMenu(user), buildExcludeKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatExcludeMenu(user), f.buildExcludeKeyboard(user));
       return bot.answerCallbackQuery(query.id, { text: 'Минус-слова очищены' });
     }
 
-    // --- Quick filter toggles ---
-    if (data === 'filter:toggle_remote') {
-      user.remoteOnly = !user.remoteOnly;
-      db.saveUser(user);
-      await editOrSend(chatId, messageId, formatFiltersMenu(user), buildFiltersKeyboard(user));
-      return bot.answerCallbackQuery(query.id, { text: user.remoteOnly ? 'Только Remote: ВКЛ' : 'Формат: Любой' });
-    }
+    // --- Misc filter actions ---
     if (data === 'filter:toggle_title_only') {
       user.titleOnly = !user.titleOnly;
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatFiltersMenu(user), buildFiltersKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatFiltersMenu(user), f.buildFiltersKeyboard(user));
       return bot.answerCallbackQuery(query.id, { text: user.titleOnly ? 'Поиск только в заголовке' : 'Поиск везде' });
     }
     if (data === 'filter:clear_djinni') {
       user.djinniUrl = null;
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatDjinniFilterMenu(user), buildDjinniFilterKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatDjinniFilterMenu(user), f.buildDjinniFilterKeyboard(user));
       return bot.answerCallbackQuery(query.id, { text: 'Ссылка Djinni сброшена' });
     }
     if (data === 'filter:reset_all') {
+      user.categories = [];
       user.excludeWords = [];
       user.levels = [];
+      user.experience = null;
+      user.englishLevel = null;
+      user.workModes = [];
+      user.employmentTypes = [];
       user.regions = [];
       user.minSalary = 0;
       user.onlyWithSalary = false;
+      user.maxAgeDays = 0;
+      user.jobLanguage = 'any';
       user.remoteOnly = false;
       user.titleOnly = false;
       user.djinniUrl = null;
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatFiltersMenu(user), buildFiltersKeyboard(user));
-      return bot.answerCallbackQuery(query.id, { text: 'Фильтры сброшены (ключевые слова сохранены)' });
+      await editOrSend(chatId, messageId, f.formatFiltersMenu(user), f.buildFiltersKeyboard(user));
+      return bot.answerCallbackQuery(query.id, { text: 'Все фильтры сброшены (ключевые слова сохранены)' });
     }
 
     // --- Sources ---
@@ -517,7 +616,7 @@ bot.on('callback_query', async (query) => {
         user.enabledSources.push(srcId);
       }
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatSourcesMenu(user), buildSourcesKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatSourcesMenu(user), f.buildSourcesKeyboard(user));
       return bot.answerCallbackQuery(query.id);
     }
     if (data.startsWith('src:preset:')) {
@@ -526,7 +625,7 @@ bot.on('callback_query', async (query) => {
       if (preset === 'ua') user.enabledSources = [...UA_SOURCE_IDS];
       if (preset === 'global') user.enabledSources = [...GLOBAL_SOURCE_IDS];
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatSourcesMenu(user), buildSourcesKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatSourcesMenu(user), f.buildSourcesKeyboard(user));
       return bot.answerCallbackQuery(query.id, { text: `Выбрано источников: ${user.enabledSources.length}` });
     }
 
@@ -534,7 +633,7 @@ bot.on('callback_query', async (query) => {
     if (data === 'action:pause' || data === 'action:resume') {
       user.active = data === 'action:resume';
       db.saveUser(user);
-      await editOrSend(chatId, messageId, formatDashboard(user, sourceHealth), buildMainMenuKeyboard(user));
+      await editOrSend(chatId, messageId, f.formatDashboard(user, sourceHealth), f.buildMainMenuKeyboard(user));
       return bot.answerCallbackQuery(query.id, { text: user.active ? '▶️ Возобновлено' : '⏸ На паузе' });
     }
 
@@ -558,6 +657,16 @@ bot.on('callback_query', async (query) => {
       );
     }
 
+    if (data === 'action:custom_salary') {
+      pendingInput.set(chatId, 'custom_salary');
+      await bot.answerCallbackQuery(query.id);
+      return bot.sendMessage(
+        chatId,
+        `💰 Напиши минимальную зарплату в <b>USD в месяц</b> (только число, например: <code>2500</code>).\nЧтобы убрать ограничение, отправь <code>0</code>.`,
+        { parse_mode: 'HTML' }
+      );
+    }
+
     if (data === 'action:set_djinni_url') {
       pendingInput.set(chatId, 'djinni_url');
       await bot.answerCallbackQuery(query.id);
@@ -569,16 +678,16 @@ bot.on('callback_query', async (query) => {
     }
 
     if (data === 'action:check_now') {
-      if (user.queries.length === 0 && !user.djinniUrl) {
-        return bot.answerCallbackQuery(query.id, { text: 'Сначала выбери хотя бы одно ключевое слово!', show_alert: true });
+      if (!hasAnySearchCriteria(user)) {
+        return bot.answerCallbackQuery(query.id, { text: 'Сначала выбери категорию или ключевые слова!', show_alert: true });
       }
       await bot.answerCallbackQuery(query.id, { text: '🔄 Запускаю проверку...' });
-      const waitMsg = await bot.sendMessage(chatId, `🔄 Проверяю ${user.enabledSources.length} источников по твоим фильтрам...`);
+      const waitMsg = await bot.sendMessage(chatId, `🔄 Проверяю ${user.enabledSources.length} источников по твоим критериям...`);
       const isFresh = user.seenJobIds.length === 0;
       const res = await checkUserAndNotify(bot, user, { maxToSend: isFresh ? 8 : 10, isInitial: isFresh });
       const text = res.sentCount > 0
-        ? `✅ Найдено и отправлено <b>${res.sentCount}</b> вакансий (ответили ${res.succeededSources}/${res.checkedSources} источников).`
-        : `✨ Новых вакансий по текущим фильтрам пока нет (всего подходит: ${res.totalFound}, проверено ${res.succeededSources}/${res.checkedSources} источников).`;
+        ? `✅ Найдено и отправлено <b>${res.sentCount}</b> подходящих вакансий (ответили ${res.succeededSources}/${res.checkedSources} источников).`
+        : `✨ Новых вакансий по текущим критериям пока нет (всего подходит сейчас: ${res.totalFound}, проверено ${res.succeededSources}/${res.checkedSources} источников).`;
       await bot.editMessageText(text, {
         chat_id: chatId,
         message_id: waitMsg.message_id,
@@ -641,7 +750,7 @@ bot.on('message', async (msg) => {
     }
     if (added > 0) user.seenJobIds = [];
     db.saveUser(user);
-    return editOrSend(chatId, null, formatKeywordsMenu(user), buildKeywordsKeyboard(user));
+    return editOrSend(chatId, null, f.formatKeywordsMenu(user), f.buildKeywordsKeyboard(user));
   }
 
   if (mode === 'add_exclude') {
@@ -654,7 +763,17 @@ bot.on('message', async (msg) => {
       }
     }
     db.saveUser(user);
-    return editOrSend(chatId, null, formatExcludeMenu(user), buildExcludeKeyboard(user));
+    return editOrSend(chatId, null, f.formatExcludeMenu(user), f.buildExcludeKeyboard(user));
+  }
+
+  if (mode === 'custom_salary') {
+    const num = parseInt(text.replace(/[^\d]/g, ''), 10);
+    if (Number.isNaN(num) || num < 0 || num > 100000) {
+      return bot.sendMessage(chatId, `❌ Укажи корректную сумму в USD/мес (например <code>2500</code> или <code>0</code>).`, { parse_mode: 'HTML' });
+    }
+    user.minSalary = num;
+    db.saveUser(user);
+    return editOrSend(chatId, null, f.formatSalaryMenu(user), f.buildSalaryKeyboard(user));
   }
 
   if (mode === 'djinni_url') {
@@ -669,10 +788,9 @@ bot.on('message', async (msg) => {
     user.djinniUrl = normalized;
     user.seenJobIds = [];
     db.saveUser(user);
-    return editOrSend(chatId, null, formatDjinniFilterMenu(user), buildDjinniFilterKeyboard(user));
+    return editOrSend(chatId, null, f.formatDjinniFilterMenu(user), f.buildDjinniFilterKeyboard(user));
   }
 
-  // Default: treat plain text directly as quick search query
   await applyQueryAndSearch(chatId, text);
 });
 

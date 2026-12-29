@@ -161,7 +161,18 @@ module.exports = {
 
   normalizeDjinniUrl,
 
-  async fetchJobs({ queries = [], excludeWords = [], djinniUrl = null, remoteOnly = false }) {
+  async fetchJobs({
+    queries = [],
+    categories = [],
+    excludeWords = [],
+    djinniUrl = null,
+    remoteOnly = false,
+    workModes = [],
+    experience = null,
+    englishLevel = null,
+    minSalary = 0,
+    employmentTypes = []
+  }) {
     const allJobs = [];
     const seen = new Set();
 
@@ -174,30 +185,69 @@ module.exports = {
       }
     };
 
+    const buildDjinniParams = (keyword) => {
+      const params = new URLSearchParams();
+      if (keyword) params.set('all_keywords', keyword);
+
+      const expMap = { '0': 'no_exp', '1': '1y', '2': '2y', '3': '3y', '5': '5y' };
+      if (experience !== null && expMap[String(experience)]) {
+        params.set('exp_level', expMap[String(experience)]);
+      }
+
+      const engMap = { none: 'no_english', a2: 'basic', b1: 'intermediate', b2: 'upper', c1: 'fluent' };
+      if (englishLevel && engMap[englishLevel]) {
+        params.set('english_level', engMap[englishLevel]);
+      }
+
+      const modes = workModes.length > 0 ? workModes : (remoteOnly ? ['remote'] : []);
+      if (modes.length === 1) {
+        if (modes[0] === 'remote') params.set('employment', 'remote');
+        if (modes[0] === 'office') params.set('employment', 'office');
+      } else if (employmentTypes.includes('part_time') && employmentTypes.length === 1) {
+        params.set('employment', 'parttime');
+      }
+
+      if (minSalary >= 500) {
+        params.set('salary', String(minSalary));
+      }
+
+      return params;
+    };
+
     try {
       if (djinniUrl) {
         const normalized = normalizeDjinniUrl(djinniUrl) || djinniUrl;
         const jobs = await fetchFromHtml(normalized);
-        // Apply exclude words even for custom Djinni URL
         addJobs(jobs.filter(j => matchesQuery(j, [], excludeWords)));
       } else if (queries.length > 0) {
-        // Query up to 3 keyword groups on Djinni HTML search
         for (const q of queries.slice(0, 3)) {
-          const params = new URLSearchParams({ all_keywords: q });
-          if (remoteOnly) params.set('employment', 'remote');
+          const params = buildDjinniParams(q);
           const url = `https://djinni.co/jobs/?${params.toString()}`;
           const jobs = await fetchFromHtml(url);
-          // Filter out promoted/unrelated jobs that Djinni pins at top of search
           const filtered = jobs.filter(j => matchesQuery(j, [q], excludeWords));
           addJobs(filtered);
         }
+      } else if (categories.length > 0) {
+        const catToDjinni = {
+          frontend: 'JavaScript', backend: 'Node.js', fullstack: 'Fullstack',
+          mobile: 'iOS', qa: 'QA', devops: 'DevOps', data: 'Data Science',
+          design: 'Design', pm: 'Project Manager', marketing: 'Marketing', sales: 'Sales', gamedev: 'Unity'
+        };
+        for (const cat of categories.slice(0, 2)) {
+          const params = buildDjinniParams('');
+          if (catToDjinni[cat]) params.set('primary_keyword', catToDjinni[cat]);
+          const url = `https://djinni.co/jobs/?${params.toString()}`;
+          const jobs = await fetchFromHtml(url);
+          addJobs(jobs.filter(j => matchesQuery(j, [], excludeWords)));
+        }
       } else {
-        const url = remoteOnly ? 'https://djinni.co/jobs/?employment=remote' : 'https://djinni.co/jobs/';
+        const params = buildDjinniParams('');
+        const qs = params.toString();
+        const url = `https://djinni.co/jobs/${qs ? '?' + qs : ''}`;
         const jobs = await fetchFromHtml(url);
         addJobs(jobs.filter(j => matchesQuery(j, [], excludeWords)));
       }
     } catch (err) {
-      // Fallback to general RSS + local keyword filter if HTML fails
       const rssJobs = await fetchFromRssFallback(queries, excludeWords);
       addJobs(rssJobs);
     }

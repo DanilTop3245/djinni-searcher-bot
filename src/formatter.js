@@ -1,6 +1,21 @@
 const { escapeHtml } = require('./utils');
 const { SOURCES } = require('./sources');
 
+const CATEGORY_OPTIONS = [
+  { id: 'frontend', label: '🎨 Frontend' },
+  { id: 'backend', label: '⚙️ Backend' },
+  { id: 'fullstack', label: '🧩 Fullstack' },
+  { id: 'mobile', label: '📱 Mobile' },
+  { id: 'qa', label: '🧪 QA / Testing' },
+  { id: 'devops', label: '☁️ DevOps / SRE' },
+  { id: 'data', label: '🤖 Data / AI / ML' },
+  { id: 'design', label: '✏️ Design / UI-UX' },
+  { id: 'pm', label: '📋 Product / PM' },
+  { id: 'marketing', label: '📣 Marketing' },
+  { id: 'sales', label: '🤝 Sales / Support' },
+  { id: 'gamedev', label: '🎮 GameDev' }
+];
+
 const KEYWORD_PRESETS = [
   'React', 'Next.js', 'TypeScript', 'Node.js',
   'Frontend', 'Backend', 'Fullstack', 'Python',
@@ -22,13 +37,56 @@ const LEVEL_OPTIONS = [
   { id: 'lead', label: 'Lead / Staff' }
 ];
 
-const SALARY_OPTIONS = [0, 500, 1000, 2000, 3000, 4000, 5000];
+const EXPERIENCE_OPTIONS = [
+  { id: '0', label: 'Без опыта (0 лет)' },
+  { id: '1', label: 'До 1 года' },
+  { id: '2', label: '1–2 года' },
+  { id: '3', label: '2–4 года' },
+  { id: '5', label: '5+ лет' }
+];
+
+const ENGLISH_OPTIONS = [
+  { id: 'none', label: 'Не требуется' },
+  { id: 'a2', label: 'A2 (Basic / Pre-Int)' },
+  { id: 'b1', label: 'B1 (Intermediate)' },
+  { id: 'b2', label: 'B2 (Upper-Int)' },
+  { id: 'c1', label: 'C1+ (Advanced / Fluent)' }
+];
+
+const WORK_MODE_OPTIONS = [
+  { id: 'remote', label: '🏠 Remote (удалённо)' },
+  { id: 'hybrid', label: '🔄 Hybrid (гибрид)' },
+  { id: 'office', label: '🏢 Office (офис)' }
+];
+
+const EMPLOYMENT_OPTIONS = [
+  { id: 'full_time', label: '💼 Full-time' },
+  { id: 'part_time', label: '⏱ Part-time' },
+  { id: 'contract', label: '📝 Contract / B2B' },
+  { id: 'internship', label: '🎓 Internship' }
+];
+
+const SALARY_OPTIONS = [0, 500, 1000, 1500, 2000, 3000, 4000, 5000, 7000];
 
 const REGION_OPTIONS = [
   { id: 'ua', label: '🇺🇦 Украина' },
   { id: 'eu', label: '🇪🇺 Европа' },
   { id: 'us', label: '🇺🇸 США / Канада' },
   { id: 'worldwide', label: '🌍 Worldwide' }
+];
+
+const AGE_OPTIONS = [
+  { id: 0, label: 'Любая' },
+  { id: 1, label: 'За 24 часа' },
+  { id: 3, label: 'За 3 дня' },
+  { id: 7, label: 'За 7 дней' },
+  { id: 14, label: 'За 14 дней' }
+];
+
+const LANG_OPTIONS = [
+  { id: 'any', label: '🌐 Любой язык' },
+  { id: 'ua_ru', label: '🇺🇦 Укр / Рус' },
+  { id: 'en', label: '🇬🇧 English' }
 ];
 
 function formatRelativeTime(date) {
@@ -57,18 +115,14 @@ function buildRobotaUaUrl(queries) {
   return `https://robota.ua/zapros/${encodeURIComponent(first)}/ukraine`;
 }
 
-function formatLevelsLabel(levels) {
-  if (!levels || levels.length === 0) return 'Любой';
-  return levels
-    .map(id => LEVEL_OPTIONS.find(o => o.id === id)?.label || id)
-    .join(', ');
+function labelFromList(ids, options, fallback = 'Любой') {
+  if (!ids || ids.length === 0) return fallback;
+  return ids.map(id => options.find(o => o.id === id)?.label || id).join(', ');
 }
 
-function formatRegionsLabel(regions) {
-  if (!regions || regions.length === 0) return 'Любой';
-  return regions
-    .map(id => REGION_OPTIONS.find(o => o.id === id)?.label || id)
-    .join(', ');
+function labelFromSingle(id, options, fallback = 'Любой') {
+  if (id === null || id === undefined || id === '' || id === 0) return fallback;
+  return options.find(o => String(o.id) === String(id))?.label || String(id);
 }
 
 function formatSalaryLabel(minSalary, onlyWithSalary) {
@@ -93,9 +147,7 @@ function formatJobCard(job) {
   if (company) meta.push(`🏢 ${company}`);
   if (location) meta.push(`📍 ${location}`);
   if (salary) meta.push(`💰 <b>${salary}</b>`);
-  if (meta.length > 0) {
-    lines.push(meta.join('\n'));
-  }
+  if (meta.length > 0) lines.push(meta.join('\n'));
 
   if (Array.isArray(job.tags) && job.tags.length > 0) {
     const tagLine = job.tags
@@ -132,7 +184,7 @@ function formatDashboard(user, sourceHealth = {}) {
   const statusBadge = user.active ? '🟢 Активен' : '⏸ На паузе';
   const queryText = user.queries.length > 0
     ? user.queries.map(q => `<code>${escapeHtml(q)}</code>`).join(', ')
-    : '<i>не задан</i>';
+    : '<i>не заданы</i>';
 
   const enabledCount = user.enabledSources.length;
   const totalCount = SOURCES.length;
@@ -140,27 +192,37 @@ function formatDashboard(user, sourceHealth = {}) {
   const lines = [
     `🤖 <b>JobRadar — Панель управления</b>`,
     ``,
-    `📡 Статус: <b>${statusBadge}</b>`,
-    `🏷 Запрос: ${queryText}`,
-    `🎯 Уровень: <b>${escapeHtml(formatLevelsLabel(user.levels))}</b>`,
-    `💰 Зарплата: <b>${escapeHtml(formatSalaryLabel(user.minSalary, user.onlyWithSalary))}</b>`,
-    `🏠 Remote: <b>${user.remoteOnly ? 'Только Remote ✅' : 'Любой формат'}</b>`
+    `📡 Статус: <b>${statusBadge}</b>`
   ];
 
-  if (user.regions && user.regions.length > 0) {
-    lines.push(`🌍 Регион: <b>${escapeHtml(formatRegionsLabel(user.regions))}</b>`);
+  if (user.categories && user.categories.length > 0) {
+    lines.push(`📂 Категория: <b>${escapeHtml(labelFromList(user.categories, CATEGORY_OPTIONS, 'Любая'))}</b>`);
   }
+  lines.push(`🏷 Ключевые слова: ${queryText}`);
+
+  const activeFilters = [];
+  if (user.levels?.length) activeFilters.push(`🎯 ${labelFromList(user.levels, LEVEL_OPTIONS)}`);
+  if (user.experience !== null && user.experience !== undefined) activeFilters.push(`📅 ${labelFromSingle(user.experience, EXPERIENCE_OPTIONS)}`);
+  if (user.minSalary > 0 || user.onlyWithSalary) activeFilters.push(`💰 ${formatSalaryLabel(user.minSalary, user.onlyWithSalary)}`);
+  if (user.workModes?.length) activeFilters.push(labelFromList(user.workModes, WORK_MODE_OPTIONS));
+  if (user.regions?.length) activeFilters.push(labelFromList(user.regions, REGION_OPTIONS));
+  if (user.englishLevel) activeFilters.push(`🗣 ${labelFromSingle(user.englishLevel, ENGLISH_OPTIONS)}`);
+  if (user.employmentTypes?.length) activeFilters.push(labelFromList(user.employmentTypes, EMPLOYMENT_OPTIONS));
+  if (user.maxAgeDays > 0) activeFilters.push(`📆 ${labelFromSingle(user.maxAgeDays, AGE_OPTIONS)}`);
+  if (user.jobLanguage && user.jobLanguage !== 'any') activeFilters.push(labelFromSingle(user.jobLanguage, LANG_OPTIONS));
+  if (user.titleOnly) activeFilters.push(`🔍 Только заголовок`);
+
+  if (activeFilters.length > 0) {
+    lines.push(`⚙️ Фильтры: ${escapeHtml(activeFilters.join(' · '))}`);
+  } else {
+    lines.push(`⚙️ Фильтры: <i>не заданы (все вакансии по запросу)</i>`);
+  }
+
   if (user.excludeWords.length > 0) {
     lines.push(`🚫 Минус-слова: ${user.excludeWords.map(w => `<code>-${escapeHtml(w)}</code>`).join(' ')}`);
   }
-  if (user.titleOnly) {
-    lines.push(`🎯 Точность: <b>Только в заголовке и тегах</b>`);
-  }
-  lines.push(`🌐 Источники: <b>${enabledCount} / ${totalCount}</b>`);
 
-  if (user.djinniUrl) {
-    lines.push(`🧞 Своя ссылка Djinni: <b>подключена ✅</b>`);
-  }
+  lines.push(`🌐 Источники: <b>${enabledCount} / ${totalCount}</b>${user.djinniUrl ? ' · 🧞 Djinni URL ✅' : ''}`);
 
   if (user.stats?.lastCheckedAt) {
     lines.push(`🕒 Проверка: <i>${formatRelativeTime(user.stats.lastCheckedAt)}</i>  ·  📬 Отправлено: <b>${user.stats.totalSent || 0}</b>`);
@@ -173,7 +235,7 @@ function formatDashboard(user, sourceHealth = {}) {
     lines.push(`⚠️ Временные ошибки: <code>${escapeHtml(unhealthy.join(', '))}</code>`);
   }
 
-  lines.push(`\n<i>Настрой всё в пару кликов через «⚙️ Фильтры» или просто напиши ключевые слова в чат:</i>`);
+  lines.push(`\n<i>Открой «⚙️ Фильтры», чтобы настроить критерии как на сайте поиска работы, или напиши ключевые слова в чат:</i>`);
   return lines.join('\n');
 }
 
@@ -249,7 +311,7 @@ function buildSourcesKeyboard(user) {
   return { inline_keyboard: rows };
 }
 
-// ==================== FILTERS HUB ====================
+// ==================== FULL JOB-BOARD FILTERS HUB ====================
 
 function formatFiltersMenu(user) {
   const queryText = user.queries.length > 0
@@ -260,66 +322,110 @@ function formatFiltersMenu(user) {
     : '<i>нет</i>';
 
   return [
-    `⚙️ <b>Конструктор фильтров</b>`,
+    `⚙️ <b>Фильтры вакансий</b>`,
     ``,
+    `📂 <b>Категория:</b> <b>${escapeHtml(labelFromList(user.categories, CATEGORY_OPTIONS, 'Любая'))}</b>`,
     `🏷 <b>Ключевые слова:</b> ${queryText}`,
-    `🎯 <b>Уровень:</b> <b>${escapeHtml(formatLevelsLabel(user.levels))}</b>`,
+    `🎯 <b>Грейд:</b> <b>${escapeHtml(labelFromList(user.levels, LEVEL_OPTIONS, 'Любой'))}</b>`,
+    `📅 <b>Опыт работы:</b> <b>${escapeHtml(labelFromSingle(user.experience, EXPERIENCE_OPTIONS, 'Любой'))}</b>`,
     `💰 <b>Зарплата:</b> <b>${escapeHtml(formatSalaryLabel(user.minSalary, user.onlyWithSalary))}</b>`,
-    `🌍 <b>Регион:</b> <b>${escapeHtml(formatRegionsLabel(user.regions))}</b>`,
-    `🏠 <b>Только Remote:</b> <b>${user.remoteOnly ? 'ВКЛ ✅' : 'ВЫКЛ'}</b>`,
-    `🔍 <b>Где искать:</b> <b>${user.titleOnly ? 'Только заголовок и теги' : 'Везде (заголовок + описание)'}</b>`,
+    `🏢 <b>Формат работы:</b> <b>${escapeHtml(labelFromList(user.workModes, WORK_MODE_OPTIONS, 'Любой'))}</b>`,
+    `🌍 <b>Регион:</b> <b>${escapeHtml(labelFromList(user.regions, REGION_OPTIONS, 'Любой'))}</b>`,
+    `🗣 <b>Английский:</b> <b>${escapeHtml(labelFromSingle(user.englishLevel, ENGLISH_OPTIONS, 'Любой'))}</b>`,
+    `💼 <b>Занятость:</b> <b>${escapeHtml(labelFromList(user.employmentTypes, EMPLOYMENT_OPTIONS, 'Любая'))}</b>`,
+    `📆 <b>Свежесть:</b> <b>${escapeHtml(labelFromSingle(user.maxAgeDays, AGE_OPTIONS, 'Любая'))}</b>`,
+    `🌐 <b>Язык вакансии:</b> <b>${escapeHtml(labelFromSingle(user.jobLanguage, LANG_OPTIONS, 'Любой'))}</b>`,
+    `🔍 <b>Где искать слова:</b> <b>${user.titleOnly ? 'Только заголовок и теги' : 'Везде (заголовок + описание)'}</b>`,
     `🚫 <b>Минус-слова:</b> ${excludeText}`,
-    `🧞 <b>Ссылка Djinni:</b> <i>${user.djinniUrl ? 'подключена ✅' : 'авто по ключевым словам'}</i>`,
+    `🧞 <b>Djinni URL:</b> <i>${user.djinniUrl ? 'подключена ✅' : 'авто по фильтрам выше'}</i>`,
     ``,
-    `<i>Выбирай любой раздел ниже — всё настраивается в 1 клик:</i>`
+    `<i>Выбери любой параметр ниже — все настройки сохраняются сразу:</i>`
   ].join('\n');
 }
 
 function buildFiltersKeyboard(user) {
-  const kwCount = user.queries.length;
-  const exCount = user.excludeWords.length;
-  const lvlCount = (user.levels || []).length;
-  const regCount = (user.regions || []).length;
+  const catN = (user.categories || []).length;
+  const kwN = user.queries.length;
+  const lvlN = (user.levels || []).length;
+  const wmN = (user.workModes || []).length;
+  const regN = (user.regions || []).length;
+  const empN = (user.employmentTypes || []).length;
+  const exN = user.excludeWords.length;
 
-  const rows = [
-    [
-      { text: `🏷 Слова (${kwCount})`, callback_data: 'fmenu:keywords' },
-      { text: `🎯 Уровень${lvlCount ? ` (${lvlCount})` : ''}`, callback_data: 'fmenu:levels' }
-    ],
-    [
-      { text: `💰 Зарплата${user.minSalary ? ` ($${user.minSalary}+)` : ''}`, callback_data: 'fmenu:salary' },
-      { text: `🌍 Регион${regCount ? ` (${regCount})` : ''}`, callback_data: 'fmenu:regions' }
-    ],
-    [
-      { text: `🚫 Минус-слова (${exCount})`, callback_data: 'fmenu:exclude' },
-      {
-        text: user.remoteOnly ? '🏠 Remote: ВКЛ ✅' : '🏠 Remote: ВСЕ',
-        callback_data: 'filter:toggle_remote'
-      }
-    ],
-    [
-      {
-        text: user.titleOnly ? '🔍 Поиск: Заголовок ✅' : '🔍 Поиск: Везде',
-        callback_data: 'filter:toggle_title_only'
-      },
-      {
-        text: user.djinniUrl ? '🧞 Djinni URL ✅' : '🧞 Djinni URL',
-        callback_data: 'fmenu:djinni'
-      }
-    ],
-    [
-      { text: '🔄 Применить и проверить', callback_data: 'action:check_now' }
-    ],
-    [
-      { text: '🗑 Сбросить фильтры', callback_data: 'filter:reset_all' },
-      { text: '⬅️ Главное меню', callback_data: 'menu:main' }
+  const expShort = { '0': '0 лет', '1': 'до 1г', '2': '1–2г', '3': '2–4г', '5': '5+л' };
+  const engShort = { none: 'Нет', a2: 'A2', b1: 'B1', b2: 'B2', c1: 'C1+' };
+  const langShort = { any: '', ua_ru: 'Укр/Рус', en: 'EN' };
+
+  return {
+    inline_keyboard: [
+      [
+        { text: `📂 Категория${catN ? ` (${catN})` : ''}`, callback_data: 'fmenu:categories' },
+        { text: `🏷 Слова${kwN ? ` (${kwN})` : ''}`, callback_data: 'fmenu:keywords' }
+      ],
+      [
+        { text: `🎯 Грейд${lvlN ? ` (${lvlN})` : ''}`, callback_data: 'fmenu:levels' },
+        { text: `📅 Опыт${user.experience !== null && user.experience !== undefined ? `: ${expShort[String(user.experience)] || user.experience}` : ''}`, callback_data: 'fmenu:experience' }
+      ],
+      [
+        { text: `💰 ЗП${user.minSalary ? `: $${user.minSalary}+` : ''}${user.onlyWithSalary ? ' 🔒' : ''}`, callback_data: 'fmenu:salary' },
+        { text: `🏢 Формат${wmN ? ` (${wmN})` : ''}`, callback_data: 'fmenu:workmode' }
+      ],
+      [
+        { text: `🌍 Регион${regN ? ` (${regN})` : ''}`, callback_data: 'fmenu:regions' },
+        { text: `🗣 Англ${user.englishLevel ? `: ${engShort[user.englishLevel]}` : ''}`, callback_data: 'fmenu:english' }
+      ],
+      [
+        { text: `💼 Занятость${empN ? ` (${empN})` : ''}`, callback_data: 'fmenu:employment' },
+        { text: `📆 Свежесть${user.maxAgeDays ? `: ${user.maxAgeDays}д` : ''}`, callback_data: 'fmenu:freshness' }
+      ],
+      [
+        { text: `🌐 Язык${langShort[user.jobLanguage] ? `: ${langShort[user.jobLanguage]}` : ''}`, callback_data: 'fmenu:lang' },
+        { text: `🚫 Минус-слова${exN ? ` (${exN})` : ''}`, callback_data: 'fmenu:exclude' }
+      ],
+      [
+        { text: user.titleOnly ? '🔍 Поиск: Заголовок ✅' : '🔍 Поиск: Везде', callback_data: 'filter:toggle_title_only' },
+        { text: user.djinniUrl ? '🧞 Djinni URL ✅' : '🧞 Djinni URL', callback_data: 'fmenu:djinni' }
+      ],
+      [
+        { text: '✅ Применить и найти вакансии', callback_data: 'action:check_now' }
+      ],
+      [
+        { text: '🗑 Сбросить всё', callback_data: 'filter:reset_all' },
+        { text: '⬅️ Главное меню', callback_data: 'menu:main' }
+      ]
     ]
-  ];
-
-  return { inline_keyboard: rows };
+  };
 }
 
-// ==================== SUB-SCREENS FOR FILTERS ====================
+// ==================== SUB-SCREENS FOR EVERY FILTER ====================
+
+function formatCategoriesMenu(user) {
+  return [
+    `📂 <b>Категория / Профессия</b>`,
+    ``,
+    `Выбрано: <b>${escapeHtml(labelFromList(user.categories, CATEGORY_OPTIONS, 'Любая'))}</b>`,
+    ``,
+    `<i>Можно выбрать одну или несколько категорий. Если выбрать категорию, искать можно даже без ключевых слов!</i>`
+  ].join('\n');
+}
+
+function buildCategoriesKeyboard(user) {
+  const active = new Set(user.categories || []);
+  const rows = [];
+  for (let i = 0; i < CATEGORY_OPTIONS.length; i += 2) {
+    rows.push(
+      CATEGORY_OPTIONS.slice(i, i + 2).map(opt => ({
+        text: `${active.has(opt.id) ? '✅' : '⬜'} ${opt.label}`,
+        callback_data: `cat:toggle:${opt.id}`
+      }))
+    );
+  }
+  rows.push([
+    { text: '🌐 Любая категория', callback_data: 'cat:clear' },
+    { text: '⬅️ К фильтрам', callback_data: 'menu:filters' }
+  ]);
+  return { inline_keyboard: rows };
+}
 
 function formatKeywordsMenu(user) {
   const active = user.queries.length > 0
@@ -331,7 +437,7 @@ function formatKeywordsMenu(user) {
     ``,
     `Выбрано: ${active}`,
     ``,
-    `<i>Нажимай на популярные теги ниже, чтобы быстро добавить/убрать, или добавь своё слово кнопкой снизу.</i>`
+    `<i>Нажимай на популярные технологии ниже или добавь своё слово кнопкой снизу.</i>`
   ].join('\n');
 }
 
@@ -339,7 +445,6 @@ function buildKeywordsKeyboard(user) {
   const lowerActive = new Set(user.queries.map(q => q.toLowerCase()));
   const rows = [];
 
-  // Custom keywords not in presets — show as removable ❌ chips
   const presetLower = new Set(KEYWORD_PRESETS.map(p => p.toLowerCase()));
   const customWords = user.queries.filter(q => !presetLower.has(q.toLowerCase()));
   for (let i = 0; i < customWords.length; i += 2) {
@@ -350,7 +455,6 @@ function buildKeywordsKeyboard(user) {
     rows.push(row);
   }
 
-  // Popular preset toggle chips (4 per row for compact, clean grid)
   for (let i = 0; i < KEYWORD_PRESETS.length; i += 4) {
     const row = KEYWORD_PRESETS.slice(i, i + 4).map((preset) => {
       const on = lowerActive.has(preset.toLowerCase());
@@ -376,9 +480,9 @@ function buildKeywordsKeyboard(user) {
 
 function formatLevelsMenu(user) {
   return [
-    `🎯 <b>Уровень (Seniority)</b>`,
+    `🎯 <b>Грейд (Уровень)</b>`,
     ``,
-    `Сейчас: <b>${escapeHtml(formatLevelsLabel(user.levels))}</b>`,
+    `Сейчас: <b>${escapeHtml(labelFromList(user.levels, LEVEL_OPTIONS, 'Любой'))}</b>`,
     ``,
     `<i>Выбери нужные грейды (можно несколько). Если ничего не выбрано — показываются все уровни.</i>`
   ].join('\n');
@@ -387,7 +491,6 @@ function formatLevelsMenu(user) {
 function buildLevelsKeyboard(user) {
   const active = new Set(user.levels || []);
   const rows = [];
-
   for (let i = 0; i < LEVEL_OPTIONS.length; i += 2) {
     rows.push(
       LEVEL_OPTIONS.slice(i, i + 2).map(opt => ({
@@ -396,9 +499,35 @@ function buildLevelsKeyboard(user) {
       }))
     );
   }
-
   rows.push([
-    { text: '🌐 Любой уровень', callback_data: 'lvl:clear' },
+    { text: '🌐 Любой грейд', callback_data: 'lvl:clear' },
+    { text: '⬅️ К фильтрам', callback_data: 'menu:filters' }
+  ]);
+  return { inline_keyboard: rows };
+}
+
+function formatExperienceMenu(user) {
+  return [
+    `📅 <b>Опыт работы</b>`,
+    ``,
+    `Сейчас: <b>${escapeHtml(labelFromSingle(user.experience, EXPERIENCE_OPTIONS, 'Любой'))}</b>`,
+    ``,
+    `<i>Вакансии, требующие заметно больше лет опыта, будут автоматически скрываться (на Djinni и DOU фильтр передаётся прямо на сайт).</i>`
+  ].join('\n');
+}
+
+function buildExperienceKeyboard(user) {
+  const rows = [];
+  for (let i = 0; i < EXPERIENCE_OPTIONS.length; i += 2) {
+    rows.push(
+      EXPERIENCE_OPTIONS.slice(i, i + 2).map(opt => ({
+        text: `${String(user.experience) === opt.id ? '✅ ' : ''}${opt.label}`,
+        callback_data: `exp:set:${opt.id}`
+      }))
+    );
+  }
+  rows.push([
+    { text: `${user.experience === null || user.experience === undefined ? '✅ ' : ''}Любой опыт`, callback_data: 'exp:clear' },
     { text: '⬅️ К фильтрам', callback_data: 'menu:filters' }
   ]);
   return { inline_keyboard: rows };
@@ -411,7 +540,7 @@ function formatSalaryMenu(user) {
     `Минимум: <b>${user.minSalary > 0 ? `$${user.minSalary}/мес` : 'Любая'}</b>`,
     `Вакансии без указанной ЗП: <b>${user.onlyWithSalary ? 'Скрывать 🚫' : 'Показывать ✅'}</b>`,
     ``,
-    `<i>Годовые зарплаты (например $60,000/yr) автоматически переводятся в месячные для сравнения.</i>`
+    `<i>Годовые зарплаты ($60,000/yr), евро и гривны автоматически переводятся в месячные USD для точного сравнения.</i>`
   ].join('\n');
 }
 
@@ -427,8 +556,9 @@ function buildSalaryKeyboard(user) {
   }
 
   rows.push([
+    { text: '✏️ Ввести свою сумму', callback_data: 'action:custom_salary' },
     {
-      text: user.onlyWithSalary ? '✅ Скрывать вакансии без ЗП' : '⬜ Скрывать вакансии без ЗП',
+      text: user.onlyWithSalary ? '✅ Только с ЗП' : '⬜ Только с ЗП',
       callback_data: 'sal:toggle_only'
     }
   ]);
@@ -437,11 +567,37 @@ function buildSalaryKeyboard(user) {
   return { inline_keyboard: rows };
 }
 
+function formatWorkModeMenu(user) {
+  return [
+    `🏢 <b>Формат работы</b>`,
+    ``,
+    `Сейчас: <b>${escapeHtml(labelFromList(user.workModes, WORK_MODE_OPTIONS, 'Любой'))}</b>`,
+    ``,
+    `<i>Можно выбрать один или несколько форматов (например, Remote + Hybrid).</i>`
+  ].join('\n');
+}
+
+function buildWorkModeKeyboard(user) {
+  const active = new Set(user.workModes || []);
+  return {
+    inline_keyboard: [
+      ...WORK_MODE_OPTIONS.map(opt => ([{
+        text: `${active.has(opt.id) ? '✅' : '⬜'} ${opt.label}`,
+        callback_data: `wm:toggle:${opt.id}`
+      }])),
+      [
+        { text: '🌐 Любой формат', callback_data: 'wm:clear' },
+        { text: '⬅️ К фильтрам', callback_data: 'menu:filters' }
+      ]
+    ]
+  };
+}
+
 function formatRegionsMenu(user) {
   return [
     `🌍 <b>Регион / Локация</b>`,
     ``,
-    `Сейчас: <b>${escapeHtml(formatRegionsLabel(user.regions))}</b>`,
+    `Сейчас: <b>${escapeHtml(labelFromList(user.regions, REGION_OPTIONS, 'Любой'))}</b>`,
     ``,
     `<i>Выбери один или несколько регионов. Если ничего не выбрано — показываются вакансии со всего мира.</i>`
   ].join('\n');
@@ -450,7 +606,6 @@ function formatRegionsMenu(user) {
 function buildRegionsKeyboard(user) {
   const active = new Set(user.regions || []);
   const rows = [];
-
   for (let i = 0; i < REGION_OPTIONS.length; i += 2) {
     rows.push(
       REGION_OPTIONS.slice(i, i + 2).map(opt => ({
@@ -459,12 +614,110 @@ function buildRegionsKeyboard(user) {
       }))
     );
   }
-
   rows.push([
     { text: '🌐 Любой регион', callback_data: 'reg:clear' },
     { text: '⬅️ К фильтрам', callback_data: 'menu:filters' }
   ]);
   return { inline_keyboard: rows };
+}
+
+function formatEnglishMenu(user) {
+  return [
+    `🗣 <b>Уровень английского</b>`,
+    ``,
+    `Твой уровень: <b>${escapeHtml(labelFromSingle(user.englishLevel, ENGLISH_OPTIONS, 'Любой'))}</b>`,
+    ``,
+    `<i>Вакансии, требующие более высокий уровень английского, будут автоматически отфильтрованы (на Djinni фильтр передаётся прямо в поиск).</i>`
+  ].join('\n');
+}
+
+function buildEnglishKeyboard(user) {
+  return {
+    inline_keyboard: [
+      ...ENGLISH_OPTIONS.map(opt => ([{
+        text: `${user.englishLevel === opt.id ? '✅ ' : ''}${opt.label}`,
+        callback_data: `eng:set:${opt.id}`
+      }])),
+      [
+        { text: `${!user.englishLevel ? '✅ ' : ''}Любой уровень`, callback_data: 'eng:clear' },
+        { text: '⬅️ К фильтрам', callback_data: 'menu:filters' }
+      ]
+    ]
+  };
+}
+
+function formatEmploymentMenu(user) {
+  return [
+    `💼 <b>Тип занятости</b>`,
+    ``,
+    `Сейчас: <b>${escapeHtml(labelFromList(user.employmentTypes, EMPLOYMENT_OPTIONS, 'Любая'))}</b>`,
+    ``,
+    `<i>Выбери подходящие типы занятости (можно несколько).</i>`
+  ].join('\n');
+}
+
+function buildEmploymentKeyboard(user) {
+  const active = new Set(user.employmentTypes || []);
+  const rows = [];
+  for (let i = 0; i < EMPLOYMENT_OPTIONS.length; i += 2) {
+    rows.push(
+      EMPLOYMENT_OPTIONS.slice(i, i + 2).map(opt => ({
+        text: `${active.has(opt.id) ? '✅' : '⬜'} ${opt.label}`,
+        callback_data: `emp:toggle:${opt.id}`
+      }))
+    );
+  }
+  rows.push([
+    { text: '🌐 Любая занятость', callback_data: 'emp:clear' },
+    { text: '⬅️ К фильтрам', callback_data: 'menu:filters' }
+  ]);
+  return { inline_keyboard: rows };
+}
+
+function formatFreshnessMenu(user) {
+  return [
+    `📆 <b>Свежесть вакансий</b>`,
+    ``,
+    `Показывать опубликованные: <b>${escapeHtml(labelFromSingle(user.maxAgeDays, AGE_OPTIONS, 'За всё время'))}</b>`,
+    ``,
+    `<i>Отсеивает старые вакансии, чтобы ты откликался среди первых.</i>`
+  ].join('\n');
+}
+
+function buildFreshnessKeyboard(user) {
+  const btns = AGE_OPTIONS.map(opt => ({
+    text: `${(user.maxAgeDays || 0) === opt.id ? '✅ ' : ''}${opt.label}`,
+    callback_data: `age:set:${opt.id}`
+  }));
+  return {
+    inline_keyboard: [
+      btns.slice(0, 3),
+      btns.slice(3),
+      [{ text: '⬅️ К фильтрам', callback_data: 'menu:filters' }]
+    ]
+  };
+}
+
+function formatJobLanguageMenu(user) {
+  return [
+    `🌐 <b>Язык описания вакансии</b>`,
+    ``,
+    `Сейчас: <b>${escapeHtml(labelFromSingle(user.jobLanguage, LANG_OPTIONS, 'Любой язык'))}</b>`,
+    ``,
+    `<i>Удобно, если хочешь видеть только локальные вакансии на украинском/русском или только англоязычные.</i>`
+  ].join('\n');
+}
+
+function buildJobLanguageKeyboard(user) {
+  return {
+    inline_keyboard: [
+      LANG_OPTIONS.map(opt => ({
+        text: `${(user.jobLanguage || 'any') === opt.id ? '✅ ' : ''}${opt.label}`,
+        callback_data: `lang:set:${opt.id}`
+      })),
+      [{ text: '⬅️ К фильтрам', callback_data: 'menu:filters' }]
+    ]
+  };
 }
 
 function formatExcludeMenu(user) {
@@ -486,7 +739,6 @@ function buildExcludeKeyboard(user) {
   const presetLower = new Set(EXCLUDE_PRESETS.map(p => p.toLowerCase()));
   const rows = [];
 
-  // Custom exclude words not in presets
   const customEx = user.excludeWords.filter(w => !presetLower.has(w.toLowerCase()));
   for (let i = 0; i < customEx.length; i += 2) {
     rows.push(
@@ -497,7 +749,6 @@ function buildExcludeKeyboard(user) {
     );
   }
 
-  // Preset exclude chips (3 per row)
   for (let i = 0; i < EXCLUDE_PRESETS.length; i += 3) {
     rows.push(
       EXCLUDE_PRESETS.slice(i, i + 3).map((preset) => {
@@ -525,9 +776,9 @@ function formatDjinniFilterMenu(user) {
     ``,
     user.djinniUrl
       ? `Текущая ссылка:\n<code>${escapeHtml(user.djinniUrl)}</code>`
-      : `Сейчас Djinni ищет автоматически по твоим ключевым словам.`,
+      : `Сейчас Djinni ищет автоматически по всем твоим фильтрам выше (слова, опыт, английский, зарплата, формат).`,
     ``,
-    `<i>Если хочешь использовать точные фильтры сайта Djinni (опыт, английский, домен и т.д.), настрой их на djinni.co/jobs/ и вставь ссылку сюда.</i>`
+    `<i>При желании можно вставить свою ссылку поиска с djinni.co/jobs/.</i>`
   ].join('\n');
 }
 
@@ -567,11 +818,18 @@ function formatHealthReport(user, sourceHealth) {
 }
 
 module.exports = {
+  CATEGORY_OPTIONS,
   KEYWORD_PRESETS,
   EXCLUDE_PRESETS,
   LEVEL_OPTIONS,
+  EXPERIENCE_OPTIONS,
+  ENGLISH_OPTIONS,
+  WORK_MODE_OPTIONS,
+  EMPLOYMENT_OPTIONS,
   SALARY_OPTIONS,
   REGION_OPTIONS,
+  AGE_OPTIONS,
+  LANG_OPTIONS,
   formatJobCard,
   buildJobKeyboard,
   formatDashboard,
@@ -580,14 +838,28 @@ module.exports = {
   buildSourcesKeyboard,
   formatFiltersMenu,
   buildFiltersKeyboard,
+  formatCategoriesMenu,
+  buildCategoriesKeyboard,
   formatKeywordsMenu,
   buildKeywordsKeyboard,
   formatLevelsMenu,
   buildLevelsKeyboard,
+  formatExperienceMenu,
+  buildExperienceKeyboard,
   formatSalaryMenu,
   buildSalaryKeyboard,
+  formatWorkModeMenu,
+  buildWorkModeKeyboard,
   formatRegionsMenu,
   buildRegionsKeyboard,
+  formatEnglishMenu,
+  buildEnglishKeyboard,
+  formatEmploymentMenu,
+  buildEmploymentKeyboard,
+  formatFreshnessMenu,
+  buildFreshnessKeyboard,
+  formatJobLanguageMenu,
+  buildJobLanguageKeyboard,
   formatExcludeMenu,
   buildExcludeKeyboard,
   formatDjinniFilterMenu,
